@@ -30,6 +30,15 @@ eyes_closed = False
 blink_start_time = 0
 last_blink_duration = 0
 
+# Morse detection variables
+dot_dash_threshold = 0.35
+morse_code = ""
+
+# Pause detection variables
+last_blink_end = None
+letter_pause = 1.0
+word_pause = 2.0
+
 while camera.isOpened():
 
     success, frame = camera.read()
@@ -97,11 +106,40 @@ while camera.isOpened():
                 duration = current_time - blink_start_time
 
                 if duration >= 0.08:
+
                     last_blink_duration = duration
 
+                    # Classify blink as dot or dash
+                    if duration < dot_dash_threshold:
+                        symbol = "."
+                    else:
+                        symbol = "-"
+
+                    # Detect pause since previous blink
+                    if last_blink_end is not None:
+
+                        pause_duration = (
+                            blink_start_time - last_blink_end
+                        )
+
+                        if pause_duration >= word_pause:
+                            morse_code += " / "
+
+                        elif pause_duration >= letter_pause:
+                            morse_code += " "
+
+                    # Add new Morse symbol
+                    morse_code += symbol
+
+                    # Record when this blink ended
+                    last_blink_end = current_time
+
                     print(
-                        f"Valid blink! Duration: {duration:.3f} seconds"
+                        f"Blink: {duration:.3f}s | "
+                        f"Symbol: {symbol} | "
+                        f"Morse: {morse_code}"
                     )
+
                 else:
                     print("Ignored: blink too short")
 
@@ -148,7 +186,17 @@ while camera.isOpened():
                 2
             )
 
-    cv2.imshow("BLINKCODE - Blink Detection", frame)
+            cv2.putText(
+                frame,
+                f"Morse: {morse_code}",
+                (20, 200),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.8,
+                (0, 255, 255),
+                2
+            )
+
+    cv2.imshow("BLINKCODE - Morse Detection", frame)
 
     if cv2.waitKey(1) & 0xFF == ord('q'):
         break
