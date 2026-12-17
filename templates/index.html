@@ -1,0 +1,159 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>BLINKCODE | Blink to Communicate</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <header class="navbar">
+        <div class="logo">
+            <span class="logo-icon">B</span>
+            <span>BLINKCODE</span>
+        </div>
+
+        <div class="nav-status">
+            <span class="status-dot"></span>
+            System Offline
+        </div>
+    </header>
+
+    <main class="container">
+
+        <section class="welcome">
+            <p class="eyebrow">EYE-TRACKING COMMUNICATION</p>
+            <h1>Your eyes. Your words.</h1>
+            <p class="subtitle">
+                Communicate using nothing but your blinks.
+                BLINKCODE translates your eye movements into text.
+            </p>
+        </section>
+
+        <section class="workspace">
+
+            <div class="camera-panel panel">
+
+                <div class="panel-heading">
+                    <div>
+                        <h2>Live Camera</h2>
+                        <p>Eye tracking preview</p>
+                    </div>
+
+                    <span class="live-tag">STANDBY</span>
+                </div>
+
+                <div class="camera-preview">
+                    <div class="camera-placeholder">
+                        <div class="camera-icon">◉</div>
+                        <h3>Camera preview</h3>
+                        <p>Your webcam feed will appear here.</p>
+                    </div>
+                </div>
+
+                <div class="camera-controls">
+                    <button class="btn btn-primary">
+                        Start Detection
+                    </button>
+
+                    <button class="btn btn-secondary">
+                        Stop
+                    </button>
+                </div>
+
+            </div>
+
+            <div class="output-panel">
+
+                <div class="panel morse-panel">
+                    <div class="panel-heading">
+                        <div>
+                            <h2>Morse Output</h2>
+                            <p>Your detected blink sequence</p>
+                        </div>
+                    </div>
+
+                    <div class="output-content">
+                        <p class="output-placeholder">
+                            Your Morse code will appear here...
+                        </p>
+                    </div>
+                </div>
+
+                <div class="panel text-panel">
+                    <div class="panel-heading">
+                        <div>
+                            <h2>Decoded Message</h2>
+                            <p>Your translated text</p>
+                        </div>
+
+                        <span class="language-tag">ENGLISH</span>
+                    </div>
+
+                    <div class="decoded-content">
+                        <p class="output-placeholder">
+                            Your message will appear here...
+                        </p>
+                    </div>
+
+                    <div class="message-controls">
+                        <button class="btn btn-secondary">
+                            Backspace
+                        </button>
+
+                        <button class="btn btn-secondary">
+                            Clear
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+        <section class="instructions panel">
+            <h2>How it works</h2>
+
+            <div class="instruction-grid">
+
+                <div class="instruction">
+                    <span class="instruction-symbol">.</span>
+                    <div>
+                        <h3>Short blink</h3>
+                        <p>Represents a Morse dot.</p>
+                    </div>
+                </div>
+
+                <div class="instruction">
+                    <span class="instruction-symbol">−</span>
+                    <div>
+                        <h3>Long blink</h3>
+                        <p>Represents a Morse dash.</p>
+                    </div>
+                </div>
+
+                <div class="instruction">
+                    <span class="instruction-symbol">/</span>
+                    <div>
+                        <h3>Long pause</h3>
+                        <p>Separates words.</p>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <footer>
+            <p>BLINKCODE © 2026 · Communication through eye movements.</p>
+        </footer>
+
+    </main>
+
+</body>
+</html>
