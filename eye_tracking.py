@@ -2,355 +2,434 @@
 import cv2
 import mediapipe as mp
 import time
+import threading
 
-# -----------------------------
-# 1. Initialize MediaPipe
-# -----------------------------
 
-BaseOptions = mp.tasks.BaseOptions
-FaceLandmarker = mp.tasks.vision.FaceLandmarker
-FaceLandmarkerOptions = mp.tasks.vision.FaceLandmarkerOptions
-RunningMode = mp.tasks.vision.RunningMode
+# ==========================================
+# 1. SHARED STATE FOR FLASK
+# ==========================================
 
-options = FaceLandmarkerOptions(
-    base_options=BaseOptions(
-        model_asset_path="models/face_landmarker.task"
-    ),
-    running_mode=RunningMode.VIDEO,
-    num_faces=1,
-    output_face_blendshapes=True
-)
-
-detector = FaceLandmarker.create_from_options(options)
-
-camera = cv2.VideoCapture(0)
-
-frame_number = 0
-
-# -----------------------------
-# 2. Blink detection variables
-# -----------------------------
-
-blink_threshold = 0.6
-eyes_closed = False
-blink_start_time = 0
-last_blink_duration = 0
-
-# -----------------------------
-# 3. Morse timing variables
-# -----------------------------
-
-dot_dash_threshold = 0.35
-
-letter_pause = 1.5
-word_pause = 4.0
-
-last_blink_end = None
-
-current_letter = ""
-morse_code = ""
-decoded_text = ""
-
-letter_finalized = False
-word_space_added = False
-
-# -----------------------------
-# 4. Morse code dictionary
-# -----------------------------
-
-morse_dictionary = {
-    ".-": "A",
-    "-...": "B",
-    "-.-.": "C",
-    "-..": "D",
-    ".": "E",
-    "..-.": "F",
-    "--.": "G",
-    "....": "H",
-    "..": "I",
-    ".---": "J",
-    "-.-": "K",
-    ".-..": "L",
-    "--": "M",
-    "-.": "N",
-    "---": "O",
-    ".--.": "P",
-    "--.-": "Q",
-    ".-.": "R",
-    "...": "S",
-    "-": "T",
-    "..-": "U",
-    "...-": "V",
-    ".--": "W",
-    "-..-": "X",
-    "-.--": "Y",
-    "--..": "Z",
-
-    "-----": "0",
-    ".----": "1",
-    "..---": "2",
-    "...--": "3",
-    "....-": "4",
-    ".....": "5",
-    "-....": "6",
-    "--...": "7",
-    "---..": "8",
-    "----.": "9"
+detection_state = {
+    "active": False,
+    "morse": "",
+    "decoded": "",
+    "error": None
 }
 
-# -----------------------------
-# 5. Main webcam loop
-# -----------------------------
+state_lock = threading.Lock()
 
-while camera.isOpened():
 
-    success, frame = camera.read()
+# ==========================================
+# 2. MAIN DETECTION FUNCTION
+# ==========================================
 
-    if not success:
-        print("Cannot access webcam")
-        break
+def run_detection(stop_event, show_window=False):
 
-    current_time = time.perf_counter()
+    global detection_state
 
-    # -----------------------------
-    # 6. Check pauses automatically
-    # -----------------------------
+    camera = None
+    detector = None
 
-    if last_blink_end is not None:
+    try:
 
-        pause_duration = current_time - last_blink_end
+        # Reset output when starting a new session
+        with state_lock:
+            detection_state["morse"] = ""
+            detection_state["decoded"] = ""
+            detection_state["error"] = None
+            detection_state["active"] = True
 
-        # End of a letter
-        if pause_duration >= letter_pause and not letter_finalized:
+        # ==========================================
+        # 3. INITIALIZE MEDIAPIPE
+        # ==========================================
 
-            if current_letter:
+        BaseOptions = mp.tasks.BaseOptions
+        FaceLandmarker = mp.tasks.vision.FaceLandmarker
+        FaceLandmarkerOptions = mp.tasks.vision.FaceLandmarkerOptions
+        RunningMode = mp.tasks.vision.RunningMode
 
-                decoded_letter = morse_dictionary.get(
-                    current_letter, "?"
-                )
+        options = FaceLandmarkerOptions(
+            base_options=BaseOptions(
+                model_asset_path="models/face_landmarker.task"
+            ),
+            running_mode=RunningMode.VIDEO,
+            num_faces=1,
+            output_face_blendshapes=True
+        )
 
-                decoded_text += decoded_letter
+        detector = FaceLandmarker.create_from_options(options)
 
-                print(
-                    f"Decoded letter: {decoded_letter}"
-                )
+        camera = cv2.VideoCapture(0)
 
-                current_letter = ""
-                morse_code += " "
+        if not camera.isOpened():
+            raise RuntimeError("Cannot access webcam")
 
-            letter_finalized = True
+        frame_number = 0
+        # ==========================================
+        # 4. BLINK DETECTION VARIABLES
+        # ==========================================
 
-        # End of a word
-        if pause_duration >= word_pause and not word_space_added:
+        blink_threshold = 0.6
 
-            if decoded_text and not decoded_text.endswith(" "):
+        eyes_closed = False
+        blink_start_time = 0
+        last_blink_duration = 0
 
-                decoded_text += " "
+        # ==========================================
+        # 5. MORSE TIMING VARIABLES
+        # ==========================================
 
-                morse_code = morse_code.rstrip() + " / "
+        dot_dash_threshold = 0.35
 
-                print("Word completed!")
+        letter_pause = 1.5
+        word_pause = 4.0
 
-            word_space_added = True
+        last_blink_end = None
 
-    # -----------------------------
-    # 7. Prepare frame for MediaPipe
-    # -----------------------------
+        current_letter = ""
+        morse_code = ""
+        decoded_text = ""
 
-    rgb_frame = cv2.cvtColor(
-        frame, cv2.COLOR_BGR2RGB
-    )
+        letter_finalized = False
+        word_space_added = False
 
-    mp_image = mp.Image(
-        image_format=mp.ImageFormat.SRGB,
-        data=rgb_frame
-    )
+        # ==========================================
+        # 6. MORSE CODE DICTIONARY
+        # ==========================================
 
-    timestamp_ms = frame_number * 33
-    frame_number += 1
+        morse_dictionary = {
+            ".-": "A",
+            "-...": "B",
+            "-.-.": "C",
+            "-..": "D",
+            ".": "E",
+            "..-.": "F",
+            "--.": "G",
+            "....": "H",
+            "..": "I",
+            ".---": "J",
+            "-.-": "K",
+            ".-..": "L",
+            "--": "M",
+            "-.": "N",
+            "---": "O",
+            ".--.": "P",
+            "--.-": "Q",
+            ".-.": "R",
+            "...": "S",
+            "-": "T",
+            "..-": "U",
+            "...-": "V",
+            ".--": "W",
+            "-..-": "X",
+            "-.--": "Y",
+            "--..": "Z",
 
-    result = detector.detect_for_video(
-        mp_image, timestamp_ms
-    )
+            "-----": "0",
+            ".----": "1",
+            "..---": "2",
+            "...--": "3",
+            "....-": "4",
+            ".....": "5",
+            "-....": "6",
+            "--...": "7",
+            "---..": "8",
+            "----.": "9"
+        }
 
-    # -----------------------------
-    # 8. Detect facial landmarks
-    # -----------------------------
+        # ==========================================
+        # 7. MAIN WEBCAM LOOP
+        # ==========================================
 
-    if result.face_landmarks:
+        while camera.isOpened() and not stop_event.is_set():
 
-        landmarks = result.face_landmarks[0]
+            success, frame = camera.read()
 
-        height, width, _ = frame.shape
+            if not success:
+                raise RuntimeError("Cannot read webcam frame")
 
-        for point in landmarks:
+            current_time = time.perf_counter()
 
-            x = int(point.x * width)
-            y = int(point.y * height)
+            # ==========================================
+            # 8. CHECK PAUSES
+            # ==========================================
 
-            cv2.circle(
-                frame,
-                (x, y),
-                1,
-                (0, 255, 0),
-                -1
+            if last_blink_end is not None:
+
+                pause_duration = current_time - last_blink_end
+
+                # End of a letter
+                if pause_duration >= letter_pause and not letter_finalized:
+
+                    if current_letter:
+
+                        decoded_letter = morse_dictionary.get(
+                            current_letter, "?"
+                        )
+
+                        decoded_text += decoded_letter
+
+                        print(f"Decoded letter: {decoded_letter}")
+
+                        current_letter = ""
+                        morse_code += " "
+
+                        with state_lock:
+                            detection_state["decoded"] = decoded_text
+                            detection_state["morse"] = morse_code
+
+                    letter_finalized = True
+
+                # End of a word
+                if pause_duration >= word_pause and not word_space_added:
+
+                    if decoded_text and not decoded_text.endswith(" "):
+
+                        decoded_text += " "
+
+                        morse_code = morse_code.rstrip() + " / "
+
+                        print("Word completed!")
+
+                        with state_lock:
+                            detection_state["decoded"] = decoded_text
+                            detection_state["morse"] = morse_code
+
+                    word_space_added = True
+
+            # ==========================================
+            # 9. PREPARE FRAME FOR MEDIAPIPE
+            # ==========================================
+
+            rgb_frame = cv2.cvtColor(
+                frame, cv2.COLOR_BGR2RGB
             )
 
-        # -----------------------------
-        # 9. Read eye blink scores
-        # -----------------------------
-
-        if result.face_blendshapes:
-
-            categories = result.face_blendshapes[0]
-
-            scores = {
-                category.category_name: category.score
-                for category in categories
-            }
-
-            left = scores.get("eyeBlinkLeft", 0)
-            right = scores.get("eyeBlinkRight", 0)
-
-            currently_closed = (
-                left >= blink_threshold
-                and right >= blink_threshold
+            mp_image = mp.Image(
+                image_format=mp.ImageFormat.SRGB,
+                data=rgb_frame
             )
 
-            # -----------------------------
-            # 10. Detect blink start
-            # -----------------------------
+            timestamp_ms = frame_number * 33
+            frame_number += 1
 
-            if currently_closed and not eyes_closed:
+            result = detector.detect_for_video(
+                mp_image, timestamp_ms
+            )
 
-                eyes_closed = True
-                blink_start_time = current_time
+            # ==========================================
+            # 10. DETECT FACIAL LANDMARKS
+            # ==========================================
 
-            # -----------------------------
-            # 11. Detect blink end
-            # -----------------------------
+            if result.face_landmarks:
 
-            elif not currently_closed and eyes_closed:
+                landmarks = result.face_landmarks[0]
 
-                eyes_closed = False
+                height, width, _ = frame.shape
 
-                duration = current_time - blink_start_time
+                for point in landmarks:
 
-                if duration >= 0.08:
+                    x = int(point.x * width)
+                    y = int(point.y * height)
 
-                    last_blink_duration = duration
+                    if show_window:
+                        cv2.circle(
+                            frame,
+                            (x, y),
+                            1,
+                            (0, 255, 0),
+                            -1
+                        )
 
-                    # Classify as dot or dash
-                    if duration < dot_dash_threshold:
-                        symbol = "."
-                    else:
-                        symbol = "-"
+                # ==========================================
+                # 11. READ EYE BLINK SCORES
+                # ==========================================
 
-                    current_letter += symbol
-                    morse_code += symbol
+                if result.face_blendshapes:
 
-                    # Reset pause flags
-                    last_blink_end = current_time
-                    letter_finalized = False
-                    word_space_added = False
+                    categories = result.face_blendshapes[0]
 
-                    print(
-                        f"Blink: {duration:.3f}s | "
-                        f"Symbol: {symbol} | "
-                        f"Morse: {morse_code}"
+                    scores = {
+                        category.category_name: category.score
+                        for category in categories
+                    }
+
+                    left = scores.get("eyeBlinkLeft", 0)
+                    right = scores.get("eyeBlinkRight", 0)
+
+                    currently_closed = (
+                        left >= blink_threshold
+                        and right >= blink_threshold
                     )
 
-                else:
+                    # Detect blink start
+                    if currently_closed and not eyes_closed:
 
-                    print("Ignored: blink too short")
+                        eyes_closed = True
+                        blink_start_time = current_time
 
-            # -----------------------------
-            # 12. Display eye information
-            # -----------------------------
+                    # Detect blink end
+                    elif not currently_closed and eyes_closed:
 
-            status = (
-                "EYES CLOSED"
-                if eyes_closed
-                else "EYES OPEN"
-            )
+                        eyes_closed = False
 
-            cv2.putText(
-                frame,
-                f"Left eye: {left:.2f}",
-                (20, 40),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (255, 255, 0),
-                2
-            )
+                        duration = current_time - blink_start_time
 
-            cv2.putText(
-                frame,
-                f"Right eye: {right:.2f}",
-                (20, 75),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (255, 255, 0),
-                2
-            )
+                        if duration >= 0.08:
 
-            cv2.putText(
-                frame,
-                status,
-                (20, 115),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 0, 255) if eyes_closed else (0, 255, 0),
-                2
-            )
+                            last_blink_duration = duration
 
-            cv2.putText(
-                frame,
-                f"Last blink: {last_blink_duration:.3f}s",
-                (20, 155),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (255, 255, 255),
-                2
-            )
+                            # Classify as dot or dash
+                            if duration < dot_dash_threshold:
+                                symbol = "."
+                            else:
+                                symbol = "-"
 
-    # -----------------------------
-    # 13. Display Morse and English
-    # -----------------------------
+                            current_letter += symbol
+                            morse_code += symbol
 
-    cv2.putText(
-        frame,
-        f"Morse: {morse_code}",
-        (20, 200),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.7,
-        (0, 255, 255),
-        2
-    )
+                            # Reset pause flags
+                            last_blink_end = current_time
+                            letter_finalized = False
+                            word_space_added = False
 
-    cv2.putText(
-        frame,
-        f"Text: {decoded_text}",
-        (20, 245),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.7,
-        (255, 255, 255),
-        2
-    )
+                            print(
+                                f"Blink: {duration:.3f}s | "
+                                f"Symbol: {symbol} | "
+                                f"Morse: {morse_code}"
+                            )
 
-    cv2.imshow(
-        "BLINKCODE - Morse Translator",
-        frame
-    )
+                            with state_lock:
+                                detection_state["morse"] = morse_code
+                                detection_state["decoded"] = decoded_text
 
-    # Press Q to quit
-    if cv2.waitKey(1) & 0xFF == ord('q'):
-        break
+                        else:
 
-# -----------------------------
-# 14. Release resources
-# -----------------------------
+                            print("Ignored: blink too short")
 
-camera.release()
-detector.close()
-cv2.destroyAllWindows()
+                    # ==========================================
+                    # 12. DISPLAY EYE INFORMATION
+                    # ==========================================
+
+                    if show_window:
+
+                        status = (
+                            "EYES CLOSED"
+                            if eyes_closed
+                            else "EYES OPEN"
+                        )
+
+                        cv2.putText(
+                            frame,
+                            f"Left eye: {left:.2f}",
+                            (20, 40),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.7,
+                            (255, 255, 0),
+                            2
+                        )
+
+                        cv2.putText(
+                            frame,
+                            f"Right eye: {right:.2f}",
+                            (20, 75),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.7,
+                            (255, 255, 0),
+                            2
+                        )
+
+                        cv2.putText(
+                            frame,
+                            status,
+                            (20, 115),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.8,
+                            (0, 0, 255) if eyes_closed else (0, 255, 0),
+                            2
+                        )
+
+                        cv2.putText(
+                            frame,
+                            f"Last blink: {last_blink_duration:.3f}s",
+                            (20, 155),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.7,
+                            (255, 255, 255),
+                            2
+                        )
+
+            # ==========================================
+            # 13. DISPLAY MORSE AND ENGLISH
+            # ==========================================
+
+            if show_window:
+
+                cv2.putText(
+                    frame,
+                    f"Morse: {morse_code}",
+                    (20, 200),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7,
+                    (0, 255, 255),
+                    2
+                )
+
+                cv2.putText(
+                    frame,
+                    f"Text: {decoded_text}",
+                    (20, 245),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7,
+                    (255, 255, 255),
+                    2
+                )
+
+                cv2.imshow(
+                    "BLINKCODE - Morse Translator",
+                    frame
+                )
+
+                if cv2.waitKey(1) & 0xFF == ord('q'):
+                    stop_event.set()
+                    break
+
+    except Exception as error:
+
+        print(f"Detection error: {error}")
+
+        with state_lock:
+            detection_state["error"] = str(error)
+
+    finally:
+
+        # ==========================================
+        # 14. RELEASE RESOURCES
+        # ==========================================
+
+        if camera is not None:
+            camera.release()
+
+        if detector is not None:
+            detector.close()
+
+        if show_window:
+            cv2.destroyAllWindows()
+
+        with state_lock:
+            detection_state["active"] = False
+
+
+# ==========================================
+# 15. RUN INDEPENDENTLY FOR TESTING
+# ==========================================
+
+if __name__ == "__main__":
+
+    stop_event = threading.Event()
+
+    try:
+        run_detection(stop_event, show_window=True)
+
+    except KeyboardInterrupt:
+        stop_event.set()

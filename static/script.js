@@ -19,36 +19,68 @@ let morseText = "";
 let decodedText = "";
 
 // Start detection interface
-startBtn.addEventListener("click", function () {
 
-    isActive = true;
+// Start detection
+startBtn.addEventListener("click", async function () {
 
-    systemStatus.textContent = "Interface Active";
-    detectionStatus.textContent = "ACTIVE";
+    try {
+        const response = await fetch("/start", {
+            method: "POST"
+        });
 
-    statusDot.classList.add("active");
-    detectionStatus.classList.add("active");
+        const data = await response.json();
 
-    startBtn.disabled = true;
-    stopBtn.disabled = false;
+        if (data.status === "success") {
+
+            isActive = true;
+
+            systemStatus.textContent = "System Active";
+            detectionStatus.textContent = "ACTIVE";
+
+            statusDot.classList.add("active");
+            detectionStatus.classList.add("active");
+
+            startBtn.disabled = true;
+            stopBtn.disabled = false;
+        }
+
+    } catch (error) {
+        console.error("Could not start detection:", error);
+    }
 
 });
 
-// Stop detection interface
-stopBtn.addEventListener("click", function () {
 
-    isActive = false;
+// Stop detection
+stopBtn.addEventListener("click", async function () {
 
-    systemStatus.textContent = "System Offline";
-    detectionStatus.textContent = "STANDBY";
+    try {
+        const response = await fetch("/stop", {
+            method: "POST"
+        });
 
-    statusDot.classList.remove("active");
-    detectionStatus.classList.remove("active");
+        const data = await response.json();
 
-    startBtn.disabled = false;
-    stopBtn.disabled = true;
+        if (data.status === "success") {
+
+            isActive = false;
+
+            systemStatus.textContent = "System Offline";
+            detectionStatus.textContent = "STANDBY";
+
+            statusDot.classList.remove("active");
+            detectionStatus.classList.remove("active");
+
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+        }
+
+    } catch (error) {
+        console.error("Could not stop detection:", error);
+    }
 
 });
+
 
 // Clear both outputs
 clearBtn.addEventListener("click", function () {
